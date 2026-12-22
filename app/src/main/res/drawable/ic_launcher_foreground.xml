@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Document body -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M34,26 L64,26 L74,36 L74,80 C74,82.2 72.2,84 70,84 L34,84 C31.8,84 30,82.2 30,80 L30,30 C30,27.8 31.8,26 34,26 Z" />
+    <!-- Folded corner -->
+    <path
+        android:fillColor="#FFCFFAFE"
+        android:pathData="M64,26 L74,36 L66,36 C64.9,36 64,35.1 64,34 Z" />
+    <!-- Text lines -->
+    <path
+        android:fillColor="#FF0E7490"
+        android:pathData="M39,44 H65 V48 H39 Z M39,54 H60 V58 H39 Z M39,64 H56 V68 H39 Z" />
+    <!-- Scan bar highlight -->
+    <path
+        android:fillColor="#FF14B8A6"
+        android:pathData="M24,52 H84 V56 H24 Z" />
+    <!-- Corner crop brackets -->
+    <path
+        android:fillColor="#FFCCFBF1"
+        android:pathData="M22,22 H34 V26 H26 V34 H22 Z M86,22 V34 H82 V26 H74 V22 Z M22,86 V74 H26 V82 H34 V86 Z M86,86 H74 V82 H82 V74 H86 Z" />
+</vector>

@@ -1,0 +1,11 @@
+local.properties
+.gradle/
+.kotlin/
+**/build/
+*.apk
+*.aab
+*.iml
+.idea/
+.DS_Store
+Thumbs.db
+.github/workflows/
