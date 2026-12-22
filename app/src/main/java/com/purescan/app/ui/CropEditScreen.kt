@@ -101,7 +101,7 @@ fun CropEditScreen(
 
     LaunchedEffect(rawFile.absolutePath) {
         rawBitmap = withContext(Dispatchers.IO) {
-            ImageUtils.loadOrientedBitmap(rawFile, maxDimension = 1600)
+            ImageUtils.loadOrientedBitmap(rawFile, maxDimension = 2200)
         }
     }
 

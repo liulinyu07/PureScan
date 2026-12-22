@@ -2,6 +2,8 @@ package com.purescan.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,12 +18,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DocumentScanner
@@ -52,6 +56,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -59,12 +64,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.purescan.app.data.ScanDocument
 import com.purescan.app.data.ScanPage
 import com.purescan.app.ui.theme.BrandAccent
@@ -97,6 +106,7 @@ fun DocumentDetailScreen(
     var showRenameDialog by remember { mutableStateOf(false) }
     var renameInput by remember(doc.title) { mutableStateOf(doc.title) }
     var includeOcrInZip by remember { mutableStateOf(true) }
+    var zoomFile by remember { mutableStateOf<File?>(null) }
 
     Scaffold(
         topBar = {
@@ -184,12 +194,14 @@ fun DocumentDetailScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             itemsIndexed(doc.pages, key = { _, p -> p.id }) { index, page ->
+                val imgFile = pageImageFile(page)
                 PageCard(
                     index = index,
                     total = doc.pages.size,
                     page = page,
-                    imageFile = pageImageFile(page),
+                    imageFile = imgFile,
                     refreshTick = refreshTick,
+                    onZoom = { zoomFile = imgFile },
                     onEdit = { onEditPage(page.id) },
                     onMoveUp = { onMovePage(page.id, -1) },
                     onMoveDown = { onMovePage(page.id, 1) },
@@ -284,6 +296,15 @@ fun DocumentDetailScreen(
         }
     }
 
+    val previewTarget = zoomFile
+    if (previewTarget != null) {
+        ZoomImageDialog(
+            file = previewTarget,
+            refreshTick = refreshTick,
+            onDismiss = { zoomFile = null }
+        )
+    }
+
     if (showRenameDialog) {
         AlertDialog(
             onDismissRequest = { showRenameDialog = false },
@@ -311,12 +332,98 @@ fun DocumentDetailScreen(
 }
 
 @Composable
+private fun ZoomImageDialog(
+    file: File,
+    refreshTick: Long,
+    onDismiss: () -> Unit
+) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offsetX by remember { mutableFloatStateOf(0f) }
+    var offsetY by remember { mutableFloatStateOf(0f) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onDoubleTap = {
+                            if (scale > 1.2f) {
+                                scale = 1f
+                                offsetX = 0f
+                                offsetY = 0f
+                            } else {
+                                scale = 2.5f
+                            }
+                        }
+                    )
+                }
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        val nextScale = (scale * zoom).coerceIn(1f, 4f)
+                        scale = nextScale
+                        if (nextScale > 1f) {
+                            offsetX += pan.x
+                            offsetY += pan.y
+                        } else {
+                            offsetX = 0f
+                            offsetY = 0f
+                        }
+                    }
+                }
+        ) {
+            LocalFileImage(
+                file = file,
+                contentDescription = "高清大图预览",
+                maxDimension = 2600,
+                contentScale = ContentScale.Fit,
+                cacheKey = refreshTick,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer(
+                        scaleX = scale,
+                        scaleY = scale,
+                        translationX = offsetX,
+                        translationY = offsetY
+                    )
+            )
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(18.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f))
+            ) {
+                Icon(Icons.Default.Close, contentDescription = "关闭", tint = Color.White)
+            }
+            Text(
+                text = "双指缩放或双击放大（${String.format("%.1fx", scale)}）",
+                color = Color.White.copy(alpha = 0.85f),
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 24.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun PageCard(
     index: Int,
     total: Int,
     page: ScanPage,
     imageFile: File,
     refreshTick: Long,
+    onZoom: () -> Unit,
     onEdit: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
@@ -371,13 +478,13 @@ private fun PageCard(
                     .height(260.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color(0xFFF1F5F9))
-                    .clickable(onClick = onEdit),
+                    .clickable(onClick = onZoom),
                 contentAlignment = Alignment.Center
             ) {
                 LocalFileImage(
                     file = imageFile,
                     contentDescription = "第 ${index + 1} 页",
-                    maxDimension = 1200,
+                    maxDimension = 1800,
                     contentScale = ContentScale.Fit,
                     cacheKey = refreshTick,
                     modifier = Modifier.fillMaxSize()

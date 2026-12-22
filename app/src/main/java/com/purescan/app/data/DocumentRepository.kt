@@ -102,7 +102,7 @@ class DocumentRepository(private val context: Context) {
             val rawName = "raw_$pageId.jpg"
             val procName = "proc_$pageId.jpg"
 
-            ImageUtils.saveBitmapJpeg(rawBmp, File(dir, rawName), quality = 93)
+            ImageUtils.saveBitmapJpeg(rawBmp, File(dir, rawName), quality = 95)
 
             val quad = if (autoCrop) {
                 DocumentProcessor.detectDocumentCorners(rawBmp)
@@ -113,7 +113,7 @@ class DocumentRepository(private val context: Context) {
             val processed = DocumentProcessor.applyFilter(warped, defaultFilter)
             if (processed !== warped) warped.recycle()
 
-            ImageUtils.saveBitmapJpeg(processed, File(dir, procName), quality = 92)
+            ImageUtils.saveBitmapJpeg(processed, File(dir, procName), quality = 95)
             processed.recycle()
 
             newPages.add(
@@ -150,12 +150,12 @@ class DocumentRepository(private val context: Context) {
         val idx = doc.pages.indexOfFirst { it.id == pageId }
         if (idx < 0) return null
         val page = doc.pages[idx]
-        val raw = ImageUtils.loadOrientedBitmap(rawFile(docId, page), maxDimension = 2400)
+        val raw = ImageUtils.loadOrientedBitmap(rawFile(docId, page), maxDimension = 3000)
         try {
             val warped = DocumentProcessor.warpPerspective(raw, quad, rotationDeg)
             val filtered = DocumentProcessor.applyFilter(warped, filter)
             if (filtered !== warped) warped.recycle()
-            ImageUtils.saveBitmapJpeg(filtered, processedFile(docId, page), quality = 92)
+            ImageUtils.saveBitmapJpeg(filtered, processedFile(docId, page), quality = 95)
             filtered.recycle()
         } finally {
             raw.recycle()
@@ -185,12 +185,12 @@ class DocumentRepository(private val context: Context) {
         val doc = loadDocument(docId) ?: return null
         val newPages = doc.pages.mapIndexed { idx, page ->
             onProgress(idx + 1, doc.pages.size)
-            val raw = ImageUtils.loadOrientedBitmap(rawFile(docId, page), maxDimension = 2400)
+            val raw = ImageUtils.loadOrientedBitmap(rawFile(docId, page), maxDimension = 3000)
             try {
                 val warped = DocumentProcessor.warpPerspective(raw, page.quad, page.rotationDeg)
                 val filtered = DocumentProcessor.applyFilter(warped, filter)
                 if (filtered !== warped) warped.recycle()
-                ImageUtils.saveBitmapJpeg(filtered, processedFile(docId, page), quality = 92)
+                ImageUtils.saveBitmapJpeg(filtered, processedFile(docId, page), quality = 95)
                 filtered.recycle()
             } finally {
                 raw.recycle()
@@ -249,13 +249,13 @@ class DocumentRepository(private val context: Context) {
 
     fun loadBitmapsFromUris(uris: List<Uri>): List<Bitmap> {
         return uris.mapNotNull { uri ->
-            runCatching { ImageUtils.loadOrientedBitmap(context, uri, maxDimension = 2400) }.getOrNull()
+            runCatching { ImageUtils.loadOrientedBitmap(context, uri, maxDimension = 3000) }.getOrNull()
         }
     }
 
     fun loadBitmapsFromFiles(files: List<File>): List<Bitmap> {
         return files.mapNotNull { file ->
-            runCatching { ImageUtils.loadOrientedBitmap(file, maxDimension = 2400) }.getOrNull()
+            runCatching { ImageUtils.loadOrientedBitmap(file, maxDimension = 3000) }.getOrNull()
         }
     }
 }

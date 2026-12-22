@@ -12,7 +12,7 @@ import kotlin.math.max
 
 object ImageUtils {
 
-    fun loadOrientedBitmap(file: File, maxDimension: Int = 2400): Bitmap {
+    fun loadOrientedBitmap(file: File, maxDimension: Int = 3000): Bitmap {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
 
@@ -34,7 +34,7 @@ object ImageUtils {
         return applyExifOrientation(decoded, orientation)
     }
 
-    fun loadOrientedBitmap(context: Context, uri: Uri, maxDimension: Int = 2400): Bitmap {
+    fun loadOrientedBitmap(context: Context, uri: Uri, maxDimension: Int = 3000): Bitmap {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { stream ->
             BitmapFactory.decodeStream(stream, null, bounds)
@@ -61,7 +61,7 @@ object ImageUtils {
         return applyExifOrientation(decoded, orientation)
     }
 
-    fun saveBitmapJpeg(bitmap: Bitmap, outFile: File, quality: Int = 92) {
+    fun saveBitmapJpeg(bitmap: Bitmap, outFile: File, quality: Int = 95) {
         outFile.parentFile?.mkdirs()
         FileOutputStream(outFile).use { fos ->
             bitmap.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(50, 100), fos)

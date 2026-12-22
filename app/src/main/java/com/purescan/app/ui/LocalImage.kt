@@ -25,7 +25,7 @@ fun LocalFileImage(
     file: File,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    maxDimension: Int = 900,
+    maxDimension: Int = 1600,
     contentScale: ContentScale = ContentScale.Crop,
     cacheKey: Any? = null
 ) {
@@ -68,7 +68,7 @@ private fun decodeSampled(file: File, maxDim: Int): Bitmap? {
         }
         val opts = BitmapFactory.Options().apply {
             inSampleSize = sample
-            inPreferredConfig = Bitmap.Config.RGB_565
+            inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         BitmapFactory.decodeFile(file.absolutePath, opts)
     }.getOrNull()

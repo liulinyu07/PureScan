@@ -6,7 +6,7 @@ import org.json.JSONObject
 
 enum class ScanFilter(val label: String, val shortLabel: String) {
     ORIGINAL("原图", "原图"),
-    ENHANCE("增亮去阴影", "增亮"),
+    ENHANCE("增亮清晰", "清晰"),
     BW_PRINT("黑白打印", "黑白"),
     GRAYSCALE("灰度文档", "灰度");
 

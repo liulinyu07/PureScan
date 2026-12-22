@@ -12,11 +12,11 @@ android {
         applicationId = "com.purescan.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            abiFilters += listOf("arm64-v8a")
         }
     }
 
@@ -82,8 +82,11 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$cameraxVersion")
     implementation("androidx.camera:camera-view:$cameraxVersion")
 
-    // OpenCV for document edge detection, perspective warp, and scan filters
+    // OpenCV for document perspective warp and crisp scan filters
     implementation("org.opencv:opencv:4.10.0")
+
+    // ONNX Runtime for real-time DocAligner neural corner detection
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 
     // Bundled offline Chinese OCR (no Google Play Services required)
     implementation("com.google.mlkit:text-recognition:16.0.1")
