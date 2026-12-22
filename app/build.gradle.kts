@@ -10,10 +10,10 @@ android {
 
     defaultConfig {
         applicationId = "com.purescan.app"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -41,6 +41,10 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    androidResources {
+        noCompress += "tflite"
     }
 
     packaging {
@@ -85,8 +89,9 @@ dependencies {
     // OpenCV for document perspective warp and crisp scan filters
     implementation("org.opencv:opencv:4.10.0")
 
-    // ONNX Runtime for real-time DocAligner neural corner detection
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    // Google LiteRT (TensorFlow Lite) for fast FairScan document segmentation
+    implementation("com.google.ai.edge.litert:litert:1.4.1")
+    implementation("com.google.ai.edge.litert:litert-support:1.4.1")
 
     // Bundled offline Chinese OCR (no Google Play Services required)
     implementation("com.google.mlkit:text-recognition:16.0.1")

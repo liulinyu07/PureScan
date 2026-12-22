@@ -2,7 +2,7 @@ package com.purescan.app
 
 import android.app.Application
 import android.util.Log
-import com.purescan.app.engine.DocAlignerDetector
+import com.purescan.app.engine.FairScanSegmentationService
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import org.opencv.android.OpenCVLoader
 import kotlin.concurrent.thread
@@ -26,9 +26,9 @@ class PureScanApp : Application() {
             Log.e(TAG, "PDFBox init failed", e)
         }
 
-        // Pre-warm DocAligner ONNX model off the main thread so camera launches instantly.
-        thread(start = true, isDaemon = true, name = "docaligner-init") {
-            DocAlignerDetector.init(applicationContext)
+        // Pre-warm FairScan LiteRT segmentation model off the main thread so camera launches instantly.
+        thread(start = true, isDaemon = true, name = "fairscan-seg-init") {
+            FairScanSegmentationService.init(applicationContext)
         }
     }
 

@@ -3,28 +3,30 @@ package com.purescan.app.ui
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.Matrix
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.util.Size as AndroidSize
 import android.view.ViewGroup
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,6 +65,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,6 +77,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -81,13 +85,16 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.purescan.app.engine.DocAlignerDetector
-import com.purescan.app.engine.DocAlignerPostprocess
+import com.purescan.app.engine.FairScanSegmentationService
+import com.purescan.app.engine.LiveQuadTracker
 import com.purescan.app.engine.QuadPoints
 import com.purescan.app.ui.theme.BrandAccent
 import com.purescan.app.ui.theme.BrandPrimary
+import kotlinx.coroutines.delay
+import org.fairscan.imageprocessing.Mode
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.math.hypot
 
 private val LiveTeal = Color(0xFF2DD4BF)
@@ -151,20 +158,25 @@ fun CameraScreen(
 
     val isIdMode = idCardSlot != null
     var batchMode by remember { mutableStateOf(!isIdMode) }
-    var flashOn by remember { mutableStateOf(false) }
+    var torchOn by remember { mutableStateOf(false) }
     var autoCapture by remember { mutableStateOf(false) }
     var isCapturing by remember { mutableStateOf(false) }
     val capturedFiles = remember { mutableStateListOf<File>() }
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
 
-    // Live DocAligner tracking state
-    var smoothQuad by remember { mutableStateOf<QuadPoints?>(null) }
-    var lastQuadSeenMs by remember { mutableLongStateOf(0L) }
+    // Shake-resistant live tracking state
+    val liveTracker = remember { LiveQuadTracker(lockDistance = 0.07f, holdDurationMs = 750L) }
+    var targetQuad by remember { mutableStateOf<QuadPoints?>(null) }
+    var displayedQuad by remember { mutableStateOf<QuadPoints?>(null) }
     var frameW by remember { mutableFloatStateOf(0f) }
     var frameH by remember { mutableFloatStateOf(0f) }
     var stableStartMs by remember { mutableLongStateOf(0L) }
     var autoProgress by remember { mutableFloatStateOf(0f) }
 
-    // Spirit level tilt state (normalized -1..1 from accelerometer)
+    // Tap-to-focus indicator
+    var focusRingPos by remember { mutableStateOf<Offset?>(null) }
+
+    // Spirit level tilt state
     var tiltX by remember { mutableFloatStateOf(0f) }
     var tiltY by remember { mutableFloatStateOf(0f) }
 
@@ -174,7 +186,6 @@ fun CameraScreen(
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent?) {
                 val v = event?.values ?: return
-                // Smoothly project gravity onto X/Y screen plane
                 val nx = (-v[0] / 9.8f).coerceIn(-1f, 1f)
                 val ny = (v[1] / 9.8f).coerceIn(-1f, 1f)
                 tiltX = tiltX * 0.8f + nx * 0.2f
@@ -191,16 +202,39 @@ fun CameraScreen(
         }
     }
 
-    val ratioSelector = remember {
+    // Separate resolution selectors for crisp preview, snappy high-res capture, and fast 640x480 analysis
+    val previewSelector = remember {
         ResolutionSelector.Builder()
+            .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+            .build()
+    }
+    val analysisSelector = remember {
+        ResolutionSelector.Builder()
+            .setResolutionStrategy(
+                ResolutionStrategy(
+                    AndroidSize(640, 480),
+                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                )
+            )
+            .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+            .build()
+    }
+    val captureSelector = remember {
+        ResolutionSelector.Builder()
+            .setResolutionStrategy(
+                ResolutionStrategy(
+                    AndroidSize(4000, 3000),
+                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER
+                )
+            )
             .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
             .build()
     }
 
     val imageCapture = remember {
         ImageCapture.Builder()
-            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
-            .setResolutionSelector(ratioSelector)
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .setResolutionSelector(captureSelector)
             .build()
     }
 
@@ -219,10 +253,31 @@ fun CameraScreen(
 
     val imageAnalysis = remember {
         ImageAnalysis.Builder()
-            .setResolutionSelector(ratioSelector)
+            .setResolutionSelector(analysisSelector)
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
             .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
             .build()
+    }
+
+    // 60fps vsync smooth quad interpolation (same architecture as FairScan)
+    LaunchedEffect(targetQuad) {
+        val goal = targetQuad
+        if (goal == null) {
+            displayedQuad = null
+            return@LaunchedEffect
+        }
+        while (true) {
+            displayedQuad = LiveQuadTracker.stepDisplayQuad(displayedQuad, goal)
+            withFrameNanos { }
+        }
+    }
+
+    // Hide tap-to-focus ring after a short pulse
+    LaunchedEffect(focusRingPos) {
+        if (focusRingPos != null) {
+            delay(850)
+            focusRingPos = null
+        }
     }
 
     fun takePhoto() {
@@ -256,49 +311,36 @@ fun CameraScreen(
     DisposableEffect(lifecycleOwner) {
         imageAnalysis.setAnalyzer(analysisExecutor) { imageProxy ->
             try {
+                // Zero-rotation fast path: pass raw sensor Bitmap to LiteRT, rotate ONLY 4 corner coords!
                 val rawBmp = imageProxy.toBitmap()
                 val rot = imageProxy.imageInfo.rotationDegrees
-                val upright = if (rot != 0) {
-                    val m = Matrix().apply { postRotate(rot.toFloat()) }
-                    val r = Bitmap.createBitmap(rawBmp, 0, 0, rawBmp.width, rawBmp.height, m, true)
-                    rawBmp.recycle()
-                    r
-                } else {
-                    rawBmp
-                }
-                val fw = upright.width.toFloat()
-                val fh = upright.height.toFloat()
-                val detected = try {
-                    DocAlignerDetector.detect(upright, threshold = 0.25f)
+                val uprightW = if (rot == 90 || rot == 270) rawBmp.height.toFloat() else rawBmp.width.toFloat()
+                val uprightH = if (rot == 90 || rot == 270) rawBmp.width.toFloat() else rawBmp.height.toFloat()
+
+                val rawQuad = try {
+                    FairScanSegmentationService.detectQuadNormalized(rawBmp, rot, Mode.LIVE_ANALYSIS)
                 } finally {
-                    upright.recycle()
+                    rawBmp.recycle()
                 }
 
                 val now = System.currentTimeMillis()
+                val tracked = liveTracker.update(rawQuad, now)
                 mainExecutor.execute {
-                    frameW = fw
-                    frameH = fh
-                    if (detected != null) {
-                        val prev = smoothQuad
-                        val next = DocAlignerPostprocess.lerpQuad(prev, detected, alpha = 0.38f, snapDist = 0.22f)
-                        smoothQuad = next
-                        lastQuadSeenMs = now
+                    frameW = uprightW
+                    frameH = uprightH
+                    val prevTarget = targetQuad
+                    targetQuad = tracked
 
-                        if (autoCapture && !isCapturing && prev != null &&
-                            DocAlignerPostprocess.maxCornerDistance(prev, detected) < 0.025f
-                        ) {
-                            if (stableStartMs == 0L) stableStartMs = now
-                            val elapsed = (now - stableStartMs).toFloat()
-                            autoProgress = (elapsed / 1000f).coerceIn(0f, 1f)
-                            if (elapsed >= 1000f) {
-                                takePhoto()
-                            }
-                        } else {
-                            stableStartMs = 0L
-                            autoProgress = 0f
+                    if (autoCapture && !isCapturing && rawQuad != null && prevTarget != null &&
+                        LiveQuadTracker.maxCornerDistance(prevTarget, rawQuad) < 0.025f
+                    ) {
+                        if (stableStartMs == 0L) stableStartMs = now
+                        val elapsed = (now - stableStartMs).toFloat()
+                        autoProgress = (elapsed / 1000f).coerceIn(0f, 1f)
+                        if (elapsed >= 1000f) {
+                            takePhoto()
                         }
-                    } else if (now - lastQuadSeenMs > 380L) {
-                        smoothQuad = null
+                    } else if (!autoCapture || rawQuad == null) {
                         stableStartMs = 0L
                         autoProgress = 0f
                     }
@@ -314,48 +356,63 @@ fun CameraScreen(
         val listener = Runnable {
             val provider = providerFuture.get()
             val preview = Preview.Builder()
-                .setResolutionSelector(ratioSelector)
+                .setResolutionSelector(previewSelector)
                 .build()
                 .also { it.surfaceProvider = previewView.surfaceProvider }
             runCatching {
                 provider.unbindAll()
-                provider.bindToLifecycle(
+                val cam = provider.bindToLifecycle(
                     lifecycleOwner,
                     CameraSelector.DEFAULT_BACK_CAMERA,
                     preview,
                     imageCapture,
                     imageAnalysis
                 )
+                boundCamera = cam
+                cam.cameraControl.enableTorch(torchOn)
             }
         }
         providerFuture.addListener(listener, mainExecutor)
 
         onDispose {
             runCatching { imageAnalysis.clearAnalyzer() }
+            runCatching { boundCamera?.cameraControl?.enableTorch(false) }
             runCatching { providerFuture.get().unbindAll() }
             analysisExecutor.shutdown()
         }
     }
 
-    LaunchedEffect(flashOn) {
-        imageCapture.flashMode = if (flashOn) {
-            ImageCapture.FLASH_MODE_ON
-        } else {
-            ImageCapture.FLASH_MODE_OFF
-        }
+    LaunchedEffect(torchOn, boundCamera) {
+        boundCamera?.cameraControl?.enableTorch(torchOn)
     }
 
-    val isLocked = smoothQuad != null
+    val isLocked = targetQuad != null
 
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .pointerInput(boundCamera) {
+                detectTapGestures { offset ->
+                    val cam = boundCamera ?: return@detectTapGestures
+                    focusRingPos = offset
+                    val factory = previewView.meteringPointFactory
+                    val point = factory.createPoint(offset.x, offset.y)
+                    val action = FocusMeteringAction.Builder(point)
+                        .setAutoCancelDuration(4, TimeUnit.SECONDS)
+                        .build()
+                    cam.cameraControl.startFocusAndMetering(action)
+                }
+            }
+    ) {
         AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
 
-        // Live CamScanner-style teal bounding polygon overlay
+        // Live 60fps CamScanner-style teal bounding polygon + tap-to-focus ring
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val q = smoothQuad
+            val q = displayedQuad
             if (q != null && frameW > 0f && frameH > 0f) {
                 val mapped = q.asList().map { pt ->
-                    DocAlignerPostprocess.mapFillCenter(pt, frameW, frameH, size.width, size.height)
+                    LiveQuadTracker.mapFillCenter(pt, frameW, frameH, size.width, size.height)
                 }
                 val poly = Path().apply {
                     moveTo(mapped[0].x, mapped[0].y)
@@ -370,7 +427,6 @@ fun CameraScreen(
                     drawCircle(color = LiveTeal, radius = 9f, center = Offset(p.x, p.y))
                 }
             } else if (isIdMode) {
-                // Show ID card guide only when live ML box isn't locked yet
                 val gw = size.width * 0.86f
                 val gh = gw * (54f / 85.6f)
                 val left = (size.width - gw) / 2f
@@ -386,9 +442,18 @@ fun CameraScreen(
                     )
                 )
             }
+
+            focusRingPos?.let { pos ->
+                drawCircle(
+                    color = Color(0xFFFDE047),
+                    radius = 44f,
+                    center = pos,
+                    style = Stroke(width = 3.5f)
+                )
+            }
         }
 
-        // Top-left circular tilt / spirit level (matches CamScanner UX)
+        // Top-left circular tilt / spirit level
         SpiritLevelOverlay(
             tiltX = tiltX,
             tiltY = tiltY,
@@ -421,7 +486,7 @@ fun CameraScreen(
                         isIdMode && isLocked -> "已识别证件边缘"
                         isIdMode -> idCardSlot?.label ?: "对准证件"
                         isLocked -> "已锁定文档边缘"
-                        else -> "将纸张完整放入画面"
+                        else -> "轻点屏幕对焦 · 放入纸张"
                     },
                     color = Color.White,
                     fontSize = 12.sp,
@@ -438,17 +503,17 @@ fun CameraScreen(
                         tint = if (autoCapture) LiveTeal else Color.White.copy(alpha = 0.65f)
                     )
                 }
-                IconButton(onClick = { flashOn = !flashOn }) {
+                IconButton(onClick = { torchOn = !torchOn }) {
                     Icon(
-                        if (flashOn) Icons.Default.FlashOn else Icons.Default.FlashOff,
-                        contentDescription = "闪光灯",
-                        tint = if (flashOn) Color(0xFFFDE047) else Color.White
+                        if (torchOn) Icons.Default.FlashOn else Icons.Default.FlashOff,
+                        contentDescription = "补光灯",
+                        tint = if (torchOn) Color(0xFFFDE047) else Color.White
                     )
                 }
             }
         }
 
-        // Bottom controls (CamScanner-inspired layout)
+        // Bottom controls
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -490,7 +555,6 @@ fun CameraScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Left: gallery import
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
@@ -507,7 +571,6 @@ fun CameraScreen(
                         Text("导入图片", color = Color.White, fontSize = 11.sp)
                     }
 
-                    // Center: shutter button with live auto-capture ring
                     Box(
                         modifier = Modifier
                             .size(76.dp)
@@ -538,7 +601,6 @@ fun CameraScreen(
                         )
                     }
 
-                    // Right: batch finish button or spacer
                     if (batchMode && capturedFiles.isNotEmpty()) {
                         Button(
                             onClick = { onCapturedFiles(capturedFiles.toList()) },
@@ -580,12 +642,10 @@ private fun SpiritLevelOverlay(
             center = center,
             style = Stroke(width = 2.5f)
         )
-        // Fixed green target crosshair
         val crossColor = if (isFlat) LiveTeal else LiveTealStrong.copy(alpha = 0.85f)
         drawLine(crossColor, Offset(center.x - 10f, center.y), Offset(center.x + 10f, center.y), strokeWidth = 3f)
         drawLine(crossColor, Offset(center.x, center.y - 10f), Offset(center.x, center.y + 10f), strokeWidth = 3f)
 
-        // Moving bubble ring
         val maxOffset = r * 0.58f
         val bubbleCenter = Offset(center.x + tiltX * maxOffset, center.y + tiltY * maxOffset)
         drawCircle(
